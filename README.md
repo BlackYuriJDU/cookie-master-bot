@@ -1,13 +1,47 @@
 # 🍪 Cookie Master Bot
 
-Cookie Master Bot is a bot-oriented copy of Cookie Master. It keeps the browser cookie capture and age encryption, but changes transport and runtime shape:
+**Get your browser cookies to a headless bot/server without plaintext ever touching the transport** — the extension encrypts cookies with your [age](https://age-encryption.org/) public key inside the browser and downloads an encrypted bundle file; `cookie-jar` on the server imports ciphertext only and decrypts on demand, in memory, for `yt-dlp`, `gallery-dl`, `aria2`, or your own scripts. For people running a downloader bot (e.g. over Telegram) who still refuse to ship plaintext `cookies.txt` files around.
 
-- The browser extension downloads an encrypted bundle file instead of POSTing to a local listener.
-- `cookie-jar` imports that bundle and stores only ciphertext in SQLite.
-- There is no TUI and no HTTP listener.
-- At runtime, `cookie-jar` decrypts on demand for tools such as yt-dlp, gallery-dl, aria2, or custom scripts.
+**Status:** personal project in real use by the author's downloader bot; extension version 0.3.0, MIT licensed. **No tagged GitHub release yet** — build `cookie-jar` from source (below); a tag-triggered release workflow exists but has not been exercised for this repo. Extension install (incl. permanent install on Zen/Firefox/Chromium) is documented step-by-step in [MANUAL.md](MANUAL.md).
 
-The original `cookie-master` repository remains the local-first desktop version. This repository is for the downloader-bot use case: encrypted cookie bundles can travel over an untrusted channel such as Telegram because the cookies are encrypted before transport.
+> **Never share real cookies, age private keys/identities, auth tokens, passwords, or encrypted bundles** — not in issues, PRs, screenshots, or chat. Anyone with your cookies has your sessions. Use dummy data (`example.com`, throwaway keys) for reports and demos.
+
+## The Cookie Master ecosystem
+
+Three repos, one idea: **cookies are encrypted with [age](https://age-encryption.org/) inside the browser, before they leave it** — everything downstream only ever handles ciphertext, and decryption happens on demand, in memory.
+
+| Repo | What it does | Use it when |
+|---|---|---|
+| [cookie-master](https://github.com/snowfox-rubait/cookie-master) | Desktop version: extension encrypts and sends to a local `cookie-jar` listener (127.0.0.1 only); Rust CLI + TUI decrypts on demand to stdout | You want cookies on your own machine for `yt-dlp`, `gallery-dl`, `curl` |
+| [cookie-master-bot](https://github.com/snowfox-rubait/cookie-master-bot) | Bot/headless version: extension downloads an age-encrypted bundle file; `cookie-jar import` stores ciphertext; no listener, no TUI | Cookies must travel over an untrusted channel (e.g. Telegram) to a server/bot |
+| [yt-dlp-cookie-master](https://github.com/snowfox-rubait/yt-dlp-cookie-master) | yt-dlp plugin that calls `cookie-jar use` and injects decrypted cookies into yt-dlp in memory | You use yt-dlp and don't want a plaintext `cookies.txt` or process-substitution wrappers |
+
+## Quickstart
+
+```bash
+# 1. Build cookie-jar (Rust 1.75+, SQLite bundled)
+git clone https://github.com/snowfox-rubait/cookie-master-bot
+cd cookie-master-bot/cookie-jar && cargo build --release
+# binary at ./target/release/cookie-jar
+
+# 2. On the bot/server host: initialize and get the public key
+cookie-jar init
+cookie-jar pubkey   # safe to expose; paste into extension Settings (or hard-code in popup.js)
+
+# 3. Load the extension unpacked (see MANUAL.md for Zen/Firefox/Chromium specifics),
+#    visit a site, click "Download Encrypted File" -> cookie-master-<site>-<profile>.json
+
+# 4. Send the bundle to the server however you like (it is ciphertext), then:
+cookie-jar import cookie-master-example.com-Default.json
+cookie-jar list
+yt-dlp --cookies <(cookie-jar use --site example.com --profile Default) "https://..."
+```
+
+Full setup, selectors, unattended unlocking, and security notes are below.
+
+## Screenshots / demo
+
+_No screenshots yet — captures must use dummy data only, never a real session or bundle. Wanted: extension popup downloading a bundle for a dummy site, and a terminal `import` -> `list` -> `use` flow with a throwaway jar. Contributions welcome; follow the redaction rules in [CONTRIBUTING.md](CONTRIBUTING.md)._
 
 ---
 
@@ -182,6 +216,10 @@ Files: `config.json` (public key + password-wrapped private key) and `jar.db` (S
 - The private key is password-wrapped in `config.json` by default. If you use `--identity-file`, `COOKIE_JAR_IDENTITY_FILE`, or `COOKIE_JAR_IDENTITY`, treat that value as a full cookie-jar secret.
 
 ---
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for dev setup, tests, and the security rules (never attach real cookies/keys/tokens/bundles). Security reports: [SECURITY.md](SECURITY.md).
 
 ## License
 
