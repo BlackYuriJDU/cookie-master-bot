@@ -530,4 +530,158 @@ mod tests {
         assert!(validate_cookie_domains(cookies, "www.example.com").is_ok());
         assert!(validate_cookie_domains(cookies, "other.test").is_err());
     }
+
+    // ─── validate_bundle coverage (#1) ───────────────────────────────────────
+    // Fixtures are synthetic: example.com, fake cookie text and an age key
+    // generated inside the test, never a real cookie, key or bundle.
+
+    const FAKE_COOKIES: &[u8] = b"# Netscape HTTP Cookie File\nexample.com\tFALSE\t/\tTRUE\t0\tsession\tnot-a-real-cookie\n";
+
+    /// A config for a throwaway recipient and a bundle that passes validation for it.
+    fn valid_bundle() -> (config::Config, CookieBundle) {
+        let identity = x25519::Identity::generate();
+        let recipient = identity.to_public();
+        let encryptor =
+            Encryptor::with_recipients(std::iter::once(&recipient as &dyn age::Recipient)).unwrap();
+        let mut ciphertext = vec![];
+        let mut writer = encryptor.wrap_output(&mut ciphertext).unwrap();
+        writer.write_all(FAKE_COOKIES).unwrap();
+        writer.finish().unwrap();
+
+        let config = config::Config {
+            public_key: recipient.to_string(),
+            encrypted_private_key_b64: String::new(),
+        };
+        let bundle = CookieBundle {
+            version: BUNDLE_VERSION,
+            kind: BUNDLE_KIND.to_string(),
+            site: "example.com".to_string(),
+            profile: "Default".to_string(),
+            created_at: now_unix_secs(),
+            recipient: recipient.to_string(),
+            encrypted_cookies: general_purpose::STANDARD.encode(&ciphertext),
+        };
+        (config, bundle)
+    }
+
+    /// Asserts that `change` makes an otherwise valid bundle fail with an error containing `expected`.
+    fn assert_rejected(change: impl FnOnce(&mut CookieBundle), expected: &str) {
+        let (config, mut bundle) = valid_bundle();
+        change(&mut bundle);
+        let err = validate_bundle(&bundle, &config).expect_err("bundle should be rejected");
+        let message = format!("{err:#}");
+        assert!(
+            message.contains(expected),
+            "error {message:?} does not mention {expected:?}"
+        );
+    }
+
+    #[test]
+    fn valid_bundle_is_accepted() {
+        let (config, bundle) = valid_bundle();
+        validate_bundle(&bundle, &config).unwrap();
+    }
+
+    #[test]
+    fn bundle_with_wrong_version_is_rejected() {
+        assert_rejected(
+            |b| b.version = BUNDLE_VERSION + 1,
+            "Unsupported bundle version 2",
+        );
+        assert_rejected(|b| b.version = 0, "Unsupported bundle version 0");
+    }
+
+    #[test]
+    fn bundle_with_wrong_kind_is_rejected() {
+        assert_rejected(
+            |b| b.kind = "cookie-master-bundle".to_string(),
+            "Unsupported bundle kind",
+        );
+        assert_rejected(|b| b.kind = String::new(), "Unsupported bundle kind");
+    }
+
+    #[test]
+    fn bundle_for_another_recipient_is_rejected() {
+        let other = x25519::Identity::generate().to_public().to_string();
+        assert_rejected(move |b| b.recipient = other, "recipient does not match");
+    }
+
+    #[test]
+    fn bundle_site_must_be_a_bare_hostname() {
+        for site in [
+            "",
+            "   ",
+            "https://example.com",
+            "example.com/login",
+            "example .com",
+            "example.com\n",
+            "\texample.com",
+            "exa\u{7}mple.com",
+        ] {
+            let site = site.to_string();
+            assert_rejected(move |b| b.site = site, "not a valid hostname");
+        }
+    }
+
+    #[test]
+    fn bundle_site_accepts_plain_hostnames() {
+        for site in ["www.example.com", "localhost"] {
+            let (config, mut bundle) = valid_bundle();
+            bundle.site = site.to_string();
+            validate_bundle(&bundle, &config).unwrap_or_else(|e| panic!("{site}: {e:#}"));
+        }
+    }
+
+    #[test]
+    fn bundle_profile_must_be_non_empty_without_control_characters() {
+        for profile in ["", "  ", "Work\nProfile", "\u{0}"] {
+            let profile = profile.to_string();
+            assert_rejected(move |b| b.profile = profile, "profile is empty or invalid");
+        }
+        let (config, mut bundle) = valid_bundle();
+        bundle.profile = "Profile 2".to_string();
+        validate_bundle(&bundle, &config).unwrap();
+    }
+
+    #[test]
+    fn bundle_from_the_future_is_rejected_past_the_allowed_skew() {
+        assert_rejected(
+            |b| b.created_at = now_unix_secs() + MAX_BUNDLE_FUTURE_SECS + 60,
+            "created_at is in the future",
+        );
+        // A small clock skew inside the window is accepted.
+        let (config, mut bundle) = valid_bundle();
+        bundle.created_at = now_unix_secs() + MAX_BUNDLE_FUTURE_SECS - 60;
+        validate_bundle(&bundle, &config).unwrap();
+    }
+
+    #[test]
+    fn stale_bundle_is_rejected() {
+        assert_rejected(
+            |b| b.created_at = now_unix_secs() - MAX_BUNDLE_AGE_SECS - 60,
+            "older than 30 days",
+        );
+        let (config, mut bundle) = valid_bundle();
+        bundle.created_at = now_unix_secs() - MAX_BUNDLE_AGE_SECS + 60;
+        validate_bundle(&bundle, &config).unwrap();
+    }
+
+    #[test]
+    fn bundle_payload_must_be_base64() {
+        assert_rejected(
+            |b| b.encrypted_cookies = "not base64 !!".to_string(),
+            "encrypted_cookies is not valid base64",
+        );
+    }
+
+    #[test]
+    fn bundle_payload_must_be_an_age_ciphertext() {
+        for payload in [&b"not-age"[..], &b""[..], FAKE_COOKIES] {
+            let encoded = general_purpose::STANDARD.encode(payload);
+            assert_rejected(
+                move |b| b.encrypted_cookies = encoded,
+                "encrypted_cookies is not a valid age ciphertext",
+            );
+        }
+    }
 }
