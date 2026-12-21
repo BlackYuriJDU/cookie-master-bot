@@ -188,6 +188,8 @@ rm -f /run/dlbot/cookies/example.txt
 
 For a bot service, prefer `COOKIE_JAR_IDENTITY_FILE` pointing at a `0600` secret file owned by the cookie-jar service user, or a systemd credential. Keep raw identities and passwords out of git, shell history, logs, and child-process environments.
 
+For a ready-made, hardened systemd service (dedicated user, identity via `LoadCredential=`, a private runtime directory for `materialize`), see [docs/systemd.md](docs/systemd.md) and [examples/systemd/dlbot.service](examples/systemd/dlbot.service).
+
 Set `COOKIE_JAR_HOME` to choose the config/database directory explicitly, for example:
 
 ```bash

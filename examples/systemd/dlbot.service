@@ -1,0 +1,51 @@
+# Example only: adapt the user, paths and ExecStart to your bot.
+# See docs/systemd.md for the one-time setup this unit expects.
+[Unit]
+Description=Example download bot that reads cookies from cookie-jar
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=dlbot
+Group=dlbot
+ExecStart=/usr/local/bin/dlbot
+
+# cookie-jar state (config.json + jar.db): /var/lib/cookie-jar, owned by dlbot, mode 0700.
+StateDirectory=cookie-jar
+StateDirectoryMode=0700
+Environment=COOKIE_JAR_HOME=/var/lib/cookie-jar
+
+# Age identity: systemd reads the root-only file and exposes a private copy to
+# this service only, under $CREDENTIALS_DIRECTORY (%d). Needs systemd 250 or later.
+LoadCredential=cookie-jar-identity:/etc/credstore/cookie-jar.identity
+Environment=COOKIE_JAR_IDENTITY_FILE=%d/cookie-jar-identity
+
+# Private runtime dir for `cookie-jar materialize` output: /run/dlbot, mode 0700,
+# removed when the service stops. UMask keeps any other file the bot writes private.
+RuntimeDirectory=dlbot
+RuntimeDirectoryMode=0700
+UMask=0077
+
+# Sandboxing
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
