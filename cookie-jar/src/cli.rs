@@ -644,8 +644,11 @@ mod tests {
         assert!(err.contains("not valid UTF-8"), "{err}");
     }
 
-    // Current behaviour flagged in the PR for the owner (#10); pinned, not changed.
+    // Current behaviour flagged for the owner in #10: characterized, not endorsed.
+    // Each test pins what the code does today so a change is a visible decision.
 
+    // Characterized, not endorsed: `#HttpOnly_` cookie lines start with `#`, so
+    // they are skipped as comments and their domain is never checked.
     #[test]
     fn cookie_domains_current_httponly_lines_are_skipped_as_comments() {
         let text = format!(
@@ -655,12 +658,16 @@ mod tests {
         assert!(validate_cookie_domains(text.as_bytes(), "example.com").is_ok());
     }
 
+    // Characterized, not endorsed: the parent-domain rule also accepts a bare
+    // public suffix, so a cookie for `com` matches site `example.com`.
     #[test]
     fn cookie_domains_current_bare_suffix_matches_as_parent() {
         assert!(validate_cookie_domains(&cookie_file(&["com"]), "example.com").is_ok());
         assert!(validate_cookie_domains(&cookie_file(&[".com"]), "example.com").is_ok());
     }
 
+    // Characterized, not endorsed: `line.trim()` strips the trailing tab, so a
+    // cookie with an empty value has 6 fields and is rejected as malformed.
     #[test]
     fn cookie_domains_current_empty_value_counts_as_malformed() {
         let text = "example.com\tFALSE\t/\tTRUE\t0\tsession\t\n";
